@@ -134,8 +134,10 @@ function getPermissionPattern(idePattern: string): string {
     }
     const url = new URL(testStr);
     const protocol = idePattern.trim().startsWith('*://') ? '*' : url.protocol.replace(':', '');
-    const host = url.host.includes('wildcard-host') ? '*' : url.host;
-    return `${protocol}://${host}/*`;
+    const hostname = url.hostname.includes('wildcard-host')
+      ? url.hostname.replace(/wildcard-host/g, '*')
+      : url.hostname;
+    return `${protocol}://${hostname}/*`;
   } catch (e) {
     return idePattern;
   }

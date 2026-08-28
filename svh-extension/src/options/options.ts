@@ -26,7 +26,7 @@ function getOriginPattern(input: string): string | null {
       testStr = 'http://' + testStr.substring(4);
     }
     
-    // Replace host wildcards for parsing
+    // Replace host wildcards for URL parsing
     const protocolAndRest = testStr.split('://');
     if (protocolAndRest.length === 2) {
       let hostAndPath = protocolAndRest[1];
@@ -43,9 +43,14 @@ function getOriginPattern(input: string): string | null {
     
     const url = new URL(testStr);
     const protocol = input.trim().startsWith('*://') ? '*' : url.protocol.replace(':', '');
-    const host = url.host.includes('wildcard-host') ? '*' : url.host;
     
-    return `${protocol}://${host}/*`;
+    // WebExtensions Match Patterns do NOT support port numbers (e.g. :8080).
+    // Using hostname removes any port and restores wildcard characters.
+    const hostname = url.hostname.includes('wildcard-host')
+      ? url.hostname.replace(/wildcard-host/g, '*')
+      : url.hostname;
+    
+    return `${protocol}://${hostname}/*`;
   } catch (e) {
     return null;
   }
@@ -80,27 +85,17 @@ async function load() {
   (document.getElementById('idePattern') as HTMLInputElement).value = config.idePattern;
 }
 
-document.getElementById('save')?.addEventListener('click', async () => {
-  const apiUrlVal = (document.getElementById('apiUrl') as HTMLInputElement).value;
-  const apiKeyVal = (document.getElementById('apiKey') as HTMLInputElement).value;
-  const idePatternVal = (document.getElementById('idePattern') as HTMLInputElement).value;
+document.getElementById('save')?.addEventListener('click', (e) => {
+  e.preventDefault();
+
+  const apiUrlVal = (document.getElementById('apiUrl') as HTMLInputElement).value.trim();
+  const apiKeyVal = (document.getElementById('apiKey') as HTMLInputElement).value.trim();
+  const idePatternVal = (document.getElementById('idePattern') as HTMLInputElement).value.trim();
 
   const statusEl = document.getElementById('status')!;
   statusEl.className = ''; // Reset classes
-  
-  const origins: string[] = [];
-  
-  const apiOrigin = getOriginPattern(apiUrlVal);
-  if (apiOrigin) {
-    origins.push(apiOrigin);
-  }
-  
-  const ideOrigin = getOriginPattern(idePatternVal);
-  if (ideOrigin) {
-    origins.push(ideOrigin);
-  }
 
-  if (origins.length === 0) {
+  if (!apiUrlVal || !idePatternVal) {
     statusEl.innerHTML = `
       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" style="width:15px; height:15px; flex-shrink:0;">
         <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
@@ -111,50 +106,81 @@ document.getElementById('save')?.addEventListener('click', async () => {
     return;
   }
 
-  // Request permissions dynamically
-  chrome.permissions.request({ origins }, async (granted) => {
-    if (granted) {
-      try {
-        // Save config
-        await storage.setConfig({
-          apiUrl: apiUrlVal,
-          apiKey: apiKeyVal,
-          idePattern: idePatternVal,
-        });
+  const origins: string[] = [];
+  const apiOrigin = getOriginPattern(apiUrlVal);
+  if (apiOrigin) origins.push(apiOrigin);
+  const ideOrigin = getOriginPattern(idePatternVal);
+  if (ideOrigin) origins.push(ideOrigin);
+  const uniqueOrigins = [...new Set(origins)];
 
-        // Register content scripts for this pattern
-        await registerDynamicContentScript(idePatternVal);
+  // Invoke permissions.request SYNCHRONOUSLY inside the user click handler
+  const browserGlobal = (window as any).browser;
+  let requestPromise: Promise<boolean>;
 
-        // Notify background worker to refresh its listeners and state
-        chrome.runtime.sendMessage({ type: 'CONFIG_UPDATED' }).catch(() => {});
+  if (typeof browserGlobal !== 'undefined' && browserGlobal.permissions?.request) {
+    requestPromise = browserGlobal.permissions.request({ origins: uniqueOrigins }).catch((err: any) => {
+      console.warn('SVH Options: browser.permissions.request warning:', err);
+      return false;
+    });
+  } else if (typeof chrome !== 'undefined' && chrome.permissions?.request) {
+    requestPromise = new Promise<boolean>((resolve) => {
+      chrome.permissions.request({ origins: uniqueOrigins }, (granted) => {
+        if (chrome.runtime?.lastError) {
+          console.warn('SVH Options: chrome.permissions.request warning:', chrome.runtime.lastError.message);
+          resolve(false);
+        } else {
+          resolve(!!granted);
+        }
+      });
+    });
+  } else {
+    requestPromise = Promise.resolve(true);
+  }
 
-        statusEl.innerHTML = `
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" style="width:15px; height:15px; flex-shrink:0;">
-            <polyline points="20 6 9 17 4 12"/>
-          </svg>
-          Settings saved and permissions granted successfully!
-        `;
-        statusEl.classList.add('visible');
-        setTimeout(() => { statusEl.classList.remove('visible'); }, 4000);
-      } catch (err: any) {
+  requestPromise
+    .then(async (granted) => {
+      if (!granted) {
         statusEl.innerHTML = `
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" style="width:15px; height:15px; flex-shrink:0;">
             <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
           </svg>
-          Error registering content scripts: ${err.message || err}
+          Permission denied! Host access is required to communicate with the API and capture snapshots.
         `;
         statusEl.classList.add('visible', 'error');
+        return;
       }
-    } else {
+
+      // Save config
+      await storage.setConfig({
+        apiUrl: apiUrlVal,
+        apiKey: apiKeyVal,
+        idePattern: idePatternVal,
+      });
+
+      // Register content scripts for this pattern
+      await registerDynamicContentScript(idePatternVal);
+
+      // Notify background worker to refresh its listeners and state
+      chrome.runtime.sendMessage({ type: 'CONFIG_UPDATED' }).catch(() => {});
+
+      statusEl.innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" style="width:15px; height:15px; flex-shrink:0;">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+        Settings saved and permissions granted successfully!
+      `;
+      statusEl.classList.add('visible');
+      setTimeout(() => { statusEl.classList.remove('visible'); }, 4000);
+    })
+    .catch((err: any) => {
       statusEl.innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" style="width:15px; height:15px; flex-shrink:0;">
           <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
         </svg>
-        Permission denied! Host access is required to capture snapshots.
+        Error saving settings: ${err.message || err}
       `;
       statusEl.classList.add('visible', 'error');
-    }
-  });
+    });
 });
 
 load();
