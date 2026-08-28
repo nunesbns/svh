@@ -77,30 +77,40 @@ By default, this will spin up:
    php artisan key:generate
    ```
 
-3. **Database Migration**:
+3. **Generate Local SSL Certificates**:
+   The API runs with HTTPS enabled on FrankenPHP / Caddy. Generate your local certificates before starting the container:
+   ```bash
+   # Default generates for: 172.16.1.80, 127.0.0.1, localhost, svh.local
+   bash docker/certs/generate-certs.sh
+
+   # Or specify custom IPs/hostnames:
+   bash docker/certs/generate-certs.sh 192.168.1.100 127.0.0.1 localhost
+   ```
+   *(Uses `mkcert` if installed, or falls back automatically to `OpenSSL`).*
+
+4. **Database Migration**:
    Ensure the target database (`svh_api`) is created, then run:
    ```bash
    php artisan migrate
    ```
 
-4. **Filament Assets**:
+5. **Filament Assets**:
    ```bash
    php artisan filament:assets
    ```
 
-5. **Create Database**:
+6. **Create Database**:
    If using the default `opencodeco-postgres` container, you can create the database with:
    ```bash
    docker exec -i opencodeco-postgres psql -U postgres -c "CREATE DATABASE svh_api;"
    ```
 
-6. **Deploy Container**:
+7. **Deploy Container**:
    ```bash
    docker compose up -d --build --force-recreate
    ```
 
-6. **Create your user**:
-
+8. **Create your admin user**:
    ```bash
    docker exec -it svh-api-app-1 filament:user
    ```

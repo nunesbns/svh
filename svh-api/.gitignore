@@ -31,3 +31,11 @@ frankenphp-worker.php
 
 docker-compose.override.yml
 pint-overwrite.json
+
+# SSL Certificates
+*.pem
+*.crt
+*.key
+docker/certs/*
+!docker/certs/generate-certs.sh
+!docker/certs/.gitkeep
