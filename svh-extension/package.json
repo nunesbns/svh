@@ -9,6 +9,7 @@
     "watch": "node build.js --watch",
     "watch:chrome": "node build.js --watch --target=chrome",
     "watch:firefox": "node build.js --watch --target=firefox",
+    "sign:firefox": "npx web-ext sign --source-dir=dist/firefox --channel=unlisted",
     "test": "jest",
     "lint": "tsc --noEmit"
   },
