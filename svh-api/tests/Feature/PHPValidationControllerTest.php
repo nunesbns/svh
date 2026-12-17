@@ -33,6 +33,45 @@ class PHPValidationControllerTest extends TestCase
         $this->assertStringContainsString('1, 2, 3', $result['content'] ?? '');
     }
 
+    public function test_format_code_keeps_empty_array_long_syntax(): void
+    {
+        $code = "<?php\n\$a = array();\n\$b = array(  );\n\$c = array('x' => array());\nif (empty(\$d)) { \$d = Array(); }\n";
+
+        $response = $this->withoutMiddleware()
+            ->postJson('/api/v1/format-php', [
+                'content' => $code
+            ]);
+
+        $response->assertStatus(200);
+        $content = $response->json('content') ?? '';
+
+        $this->assertStringNotContainsString('[]', $content);
+        $this->assertStringNotContainsString('__SVH_EMPTY_ARRAY__', $content);
+        $this->assertStringContainsString('$a = array();', $content);
+        $this->assertMatchesRegularExpression('/\$b\s+= array\(\);/', $content);
+        $this->assertStringContainsString("array('x' => array())", $content);
+        $this->assertStringContainsString('$d = array();', $content);
+    }
+
+    public function test_format_code_converts_short_arrays_to_long_syntax(): void
+    {
+        $code = "<?php\n\$a = [1, [2, 3]];\n\$b = [];\n[\$c, \$d] = \$a;\nlist(\$e, \$f) = \$a;\n\$g = \$a[0];\n";
+
+        $response = $this->withoutMiddleware()
+            ->postJson('/api/v1/format-php', [
+                'content' => $code
+            ]);
+
+        $response->assertStatus(200);
+        $content = $response->json('content') ?? '';
+
+        $this->assertStringContainsString('array(1, array(2, 3))', $content);
+        $this->assertMatchesRegularExpression('/\$b\s+= array\(\);/', $content);
+        $this->assertStringContainsString('list($c, $d)', $content);
+        $this->assertStringContainsString('list($e, $f)', $content);
+        $this->assertStringContainsString('$a[0]', $content);
+    }
+
     public function test_format_code_uses_overwrite_config(): void
     {
         // Create an overwrite config setting the preset to 'empty' (which applies no formatting by default)
@@ -53,7 +92,7 @@ class PHPValidationControllerTest extends TestCase
         $result = $response->json();
 
         // Empty preset should NOT format array spaces
-        $this->assertStringContainsString('[1,2,3]', $result['content'] ?? '');
+        $this->assertStringContainsString('1,2,3', $result['content'] ?? '');
     }
 
     public function test_format_code_handles_fatal_error_properly(): void

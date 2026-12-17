@@ -8,6 +8,8 @@ use Illuminate\Http\Request;
 
 class PHPValidationController extends Controller
 {
+    private const EMPTY_ARRAY_PLACEHOLDER = '__SVH_EMPTY_ARRAY__';
+
     public function validateCode(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -44,6 +46,10 @@ class PHPValidationController extends Controller
         // Translate placeholders
         $code = preg_replace('/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/', '$__sc_fld_$1', $originalCode);
         $code = preg_replace('/(?<![a-zA-Z0-9_\]\)\$])\[([a-zA-Z_][a-zA-Z0-9_]*)\]/', '$__sc_glb_$1', $code);
+
+        // Protect empty arrays: Pint's array_syntax rule would turn array() into [],
+        // which breaks in Scriptcase. Swap them for a constant and restore afterwards.
+        $code = preg_replace('/(?<![a-zA-Z0-9_$>:\\\\])array\s*\(\s*\)/i', self::EMPTY_ARRAY_PLACEHOLDER, $code);
 
         // Strip tags (preserving newlines)
         $code = preg_replace('/^(\s*)<\?(php)?/i', '$1', $code);
@@ -106,6 +112,7 @@ class PHPValidationController extends Controller
         // Restore placeholders
         $formatted = preg_replace('/\$__sc_fld_([a-zA-Z0-9_]+)/', '{$1}', $formatted);
         $formatted = preg_replace('/\$__sc_glb_([a-zA-Z0-9_]+)/', '[$1]', $formatted);
+        $formatted = str_replace(self::EMPTY_ARRAY_PLACEHOLDER, 'array()', $formatted);
 
         // Restore tags
         if ($hasOpen) {

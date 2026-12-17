@@ -1,6 +1,12 @@
 {
     "preset": "laravel",
     "rules": {
+        "array_syntax": {
+            "syntax": "long"
+        },
+        "list_syntax": {
+            "syntax": "long"
+        },
         "fully_qualified_strict_types": false,
         "no_empty_statement": false,
         "binary_operator_spaces": {
